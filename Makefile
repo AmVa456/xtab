@@ -40,7 +40,7 @@ test:
 		npm test --if-present; \
 	elif [ -f "requirements.txt" ] || [ -f "pytest.ini" ]; then \
 		python -m pytest -v || true; \
-	elif [ -f "*.sln" ]; then \
+	elif ls *.sln 1>/dev/null 2>&1; then \
 		dotnet test; \
 	else \
 		echo "No test framework detected. Skipping tests."; \
@@ -69,7 +69,7 @@ build:
 	@echo "Building project..."
 	@if [ -f "package.json" ]; then \
 		npm run build --if-present; \
-	elif [ -f "*.sln" ]; then \
+	elif ls *.sln 1>/dev/null 2>&1; then \
 		dotnet build; \
 	else \
 		echo "No build system detected. Nothing to build."; \

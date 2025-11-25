@@ -65,7 +65,7 @@ if [ -f "requirements.txt" ] || [ -f "Pipfile" ] || [ -f "pyproject.toml" ]; the
 fi
 
 # Check .NET (optional - only if *.sln or *.csproj exists)
-if ls *.sln 1> /dev/null 2>&1 || ls **/*.csproj 1> /dev/null 2>&1; then
+if ls *.sln 1> /dev/null 2>&1 || find . -name "*.csproj" -type f 2>/dev/null | grep -q .; then
     echo ""
     echo ".NET project detected..."
     check_command "dotnet" "https://dotnet.microsoft.com/download" || MISSING_TOOLS=$((MISSING_TOOLS + 1))
