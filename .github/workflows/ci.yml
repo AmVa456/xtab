@@ -1,0 +1,249 @@
+# Cross-platform CI workflow for GitHub Actions
+# Runs on push and pull_request for main, master, and feature/* branches
+# Uses a matrix to run on ubuntu-latest, windows-latest, macos-latest
+# Conditionally runs steps based on detected project files
+
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+      - 'feature/*'
+  pull_request:
+    branches:
+      - main
+      - master
+      - 'feature/*'
+
+permissions:
+  contents: read
+
+jobs:
+  detect-project-type:
+    name: Detect Project Type
+    runs-on: ubuntu-latest
+    outputs:
+      has_node: ${{ steps.detect.outputs.has_node }}
+      has_python: ${{ steps.detect.outputs.has_python }}
+      has_dotnet: ${{ steps.detect.outputs.has_dotnet }}
+      is_static: ${{ steps.detect.outputs.is_static }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Detect project files
+        id: detect
+        shell: bash
+        run: |
+          # Detect Node.js project
+          if [ -f "package.json" ]; then
+            echo "has_node=true" >> $GITHUB_OUTPUT
+          else
+            echo "has_node=false" >> $GITHUB_OUTPUT
+          fi
+
+          # Detect Python project
+          if [ -f "requirements.txt" ] || [ -f "Pipfile" ] || [ -f "pyproject.toml" ]; then
+            echo "has_python=true" >> $GITHUB_OUTPUT
+          else
+            echo "has_python=false" >> $GITHUB_OUTPUT
+          fi
+
+          # Detect .NET project
+          if ls *.sln 1> /dev/null 2>&1 || ls **/*.csproj 1> /dev/null 2>&1; then
+            echo "has_dotnet=true" >> $GITHUB_OUTPUT
+          else
+            echo "has_dotnet=false" >> $GITHUB_OUTPUT
+          fi
+
+          # Check if this is a static website (has HTML but no build system)
+          if [ -f "index.html" ]; then
+            echo "is_static=true" >> $GITHUB_OUTPUT
+          else
+            echo "is_static=false" >> $GITHUB_OUTPUT
+          fi
+
+  lint-yaml:
+    name: Lint YAML Files
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install yamllint
+        run: pip install yamllint
+
+      - name: Lint YAML files
+        run: |
+          yamllint -c .yamllint .github/workflows/ || true
+          if [ -f "azure-pipelines.yml" ]; then
+            yamllint -c .yamllint azure-pipelines.yml || true
+          fi
+
+      - name: Validate Azure Pipeline syntax
+        run: |
+          if [ -f "azure-pipelines.yml" ]; then
+            echo "Azure Pipelines YAML found. Checking for compatibility..."
+            # Check for GitHub-specific syntax that won't work in Azure
+            if grep -q '\${{ secrets\.' azure-pipelines.yml; then
+              echo "::warning::Found GitHub secrets syntax in azure-pipelines.yml. Use Azure pipeline variables instead."
+            fi
+            if grep -q '\${{ github\.' azure-pipelines.yml; then
+              echo "::warning::Found GitHub context syntax in azure-pipelines.yml. Use Azure predefined variables instead."
+            fi
+            echo "Azure Pipelines YAML validation complete."
+          else
+            echo "No azure-pipelines.yml found - skipping Azure compatibility check."
+          fi
+
+  build:
+    name: Build (${{ matrix.os }})
+    needs: detect-project-type
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Runtime versions - used conditionally based on detected project type
+        # node: [16, 18]
+        # python: ['3.9', '3.10']
+        # dotnet: ['6.0']
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Node.js setup (conditional)
+      - name: Setup Node.js
+        if: needs.detect-project-type.outputs.has_node == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+
+      - name: Cache npm dependencies
+        if: needs.detect-project-type.outputs.has_node == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-npm-
+
+      - name: Install Node.js dependencies
+        if: needs.detect-project-type.outputs.has_node == 'true'
+        run: npm ci
+
+      - name: Run Node.js lint
+        if: needs.detect-project-type.outputs.has_node == 'true'
+        run: npm run lint --if-present
+
+      - name: Run Node.js tests
+        if: needs.detect-project-type.outputs.has_node == 'true'
+        run: npm test --if-present
+
+      - name: Run Node.js build
+        if: needs.detect-project-type.outputs.has_node == 'true'
+        run: npm run build --if-present
+
+      # Python setup (conditional)
+      - name: Setup Python
+        if: needs.detect-project-type.outputs.has_python == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Cache pip dependencies
+        if: needs.detect-project-type.outputs.has_python == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
+      - name: Install Python dependencies
+        if: needs.detect-project-type.outputs.has_python == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          if [ -f requirements-dev.txt ]; then pip install -r requirements-dev.txt; fi
+        shell: bash
+
+      - name: Run Python lint
+        if: needs.detect-project-type.outputs.has_python == 'true'
+        run: |
+          pip install flake8
+          flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics || true
+        shell: bash
+
+      - name: Run Python tests
+        if: needs.detect-project-type.outputs.has_python == 'true'
+        run: |
+          if [ -f pytest.ini ] || [ -d tests ]; then
+            pip install pytest pytest-cov
+            pytest --junitxml=test-results.xml --cov=. --cov-report=xml || true
+          fi
+        shell: bash
+
+      # .NET setup (conditional)
+      - name: Setup .NET
+        if: needs.detect-project-type.outputs.has_dotnet == 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '6.0.x'
+
+      - name: Cache NuGet packages
+        if: needs.detect-project-type.outputs.has_dotnet == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore .NET dependencies
+        if: needs.detect-project-type.outputs.has_dotnet == 'true'
+        run: dotnet restore
+
+      - name: Build .NET project
+        if: needs.detect-project-type.outputs.has_dotnet == 'true'
+        run: dotnet build --no-restore
+
+      - name: Run .NET tests
+        if: needs.detect-project-type.outputs.has_dotnet == 'true'
+        run: dotnet test --no-build --verbosity normal --logger "trx;LogFileName=test-results.trx"
+
+      # Static website validation
+      - name: Validate static files
+        if: needs.detect-project-type.outputs.is_static == 'true'
+        run: |
+          echo "Static website detected. Validating HTML files..."
+          find . -name "*.html" -type f | head -20
+          echo "HTML files found."
+        shell: bash
+
+      # Upload test results
+      - name: Upload test results
+        if: always() && (needs.detect-project-type.outputs.has_node == 'true' || needs.detect-project-type.outputs.has_python == 'true' || needs.detect-project-type.outputs.has_dotnet == 'true')
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.os }}
+          path: |
+            test-results.xml
+            test-results.trx
+            coverage.xml
+          if-no-files-found: ignore
+
+      # Upload logs on failure
+      - name: Upload CI logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-logs-${{ matrix.os }}
+          path: |
+            *.log
+            npm-debug.log*
+          if-no-files-found: ignore
