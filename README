@@ -1,6 +1,6 @@
 # xTab
 
-A Java-based web application for generating dynamic web content.
+A web application for generating dynamic web content, featuring an RSS feed reader.
 
 Developed by students at [Colorado Technical University (CTU)](https://coloradotech.edu).
 
@@ -9,8 +9,8 @@ Developed by students at [Colorado Technical University (CTU)](https://coloradot
 ## Project Structure
 
 ```
-/app            # Application scripts
-/src            # Source files (CSS, HTML)
+/app            # Browser extension scripts (background.js)
+/src            # Feed components (CSS, HTML)
 /media          # Media assets
 index.html      # Main entry point
 styles.css      # Global styles
@@ -20,8 +20,8 @@ styles.css      # Global styles
 
 ## Features
 
-- Dynamic web content generation
 - RSS feed reader functionality
+- Dynamic web content
 - Simple, clean UI
 
 ---
@@ -29,6 +29,8 @@ styles.css      # Global styles
 ## Getting Started
 
 Open `index.html` in your browser to view the application.
+
+For the RSS feed reader, open `src/feedIfrm.html`.
 
 ---
 
