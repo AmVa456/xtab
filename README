@@ -1,80 +1,34 @@
-# Network Delivery Dashboard
+# xTab
 
-A simple dashboard for visualizing the size and status of a delivery network.  
-Technologies used: **Python (FastAPI)** for the backend and **React (TypeScript/JavaScript, CSS)** for the frontend.
+A Java-based web application for generating dynamic web content.
+
+Developed by students at [Colorado Technical University (CTU)](https://coloradotech.edu).
+
+---
+
+## Project Structure
+
+```
+/app            # Application scripts
+/src            # Source files (CSS, HTML)
+/media          # Media assets
+index.html      # Main entry point
+styles.css      # Global styles
+```
 
 ---
 
 ## Features
 
-- Displays current deliveries and their status.
-- Shows the size of the network (e.g., number of unique destinations).
-- Responsive, clean UI.
-
-## Project Structure
-
-```
-/backend        # Python FastAPI backend
-/frontend       # React TypeScript frontend
-```
+- Dynamic web content generation
+- RSS feed reader functionality
+- Simple, clean UI
 
 ---
 
 ## Getting Started
 
-### Prerequisites
-
-- Python 3.8+
-- Node.js 18+
-- npm
-
-### Backend Setup
-
-1. Navigate to the backend folder:
-   ```bash
-   cd backend
-   ```
-2. Install dependencies:
-   ```bash
-   pip install fastapi uvicorn
-   ```
-3. Run the backend server:
-   ```bash
-   uvicorn app:app --reload
-   ```
-
-### Frontend Setup
-
-1. Navigate to the frontend folder:
-   ```bash
-   cd frontend
-   ```
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-3. Start the development server:
-   ```bash
-   npm start
-   ```
-
-### Access the Dashboard
-
-- Open your browser and go to [http://localhost:3000](http://localhost:3000)
-
----
-
-## API Endpoints
-
-- `GET /api/deliveries` — List all deliveries.
-- `GET /api/network-size` — Get the size of the network (unique destinations).
-
----
-
-## Customization
-
-- Modify backend logic in `backend/app.py` for new endpoints or data sources.
-- Update frontend components in `frontend/src/` to add new visualizations or features.
+Open `index.html` in your browser to view the application.
 
 ---
 
@@ -86,4 +40,4 @@ MIT
 
 ## Author
 
-Your Name
+Amee Vargas
