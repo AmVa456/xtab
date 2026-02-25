@@ -1,0 +1,74 @@
+# Dependencies
+node_modules/
+.npm/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+out/
+*.egg-info/
+__pycache__/
+*.pyc
+*.pyo
+bin/
+obj/
+
+# Environment files (keep .env.example in version control)
+.env
+.env.local
+.env.*.local
+
+# IDE and editor files
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Test and coverage
+coverage/
+.coverage
+*.cover
+.pytest_cache/
+test-results.xml
+test-results.trx
+coverage.xml
+junit.xml
+*.lcov
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+
+# Cache
+.cache/
+.nuxt/
+.next/
+.turbo/
+.parcel-cache/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.temp
+
+# Package manager locks (uncomment if needed)
+# package-lock.json
+# yarn.lock
+# pnpm-lock.yaml
+
+# Azure and deployment
+.azure/
+.deployment
