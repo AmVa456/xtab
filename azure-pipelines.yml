@@ -1,0 +1,283 @@
+# Azure Pipelines configuration
+# Mirrors the CI intent from GitHub Actions for cross-platform compatibility
+# Supports Windows, Linux, and macOS builds
+
+trigger:
+  branches:
+    include:
+      - main
+      - master
+      - feature/*
+
+pr:
+  branches:
+    include:
+      - main
+      - master
+
+variables:
+  # Common variables
+  NODE_VERSION: '18'
+  PYTHON_VERSION: '3.10'
+  DOTNET_VERSION: '6.0.x'
+
+stages:
+  # Stage 1: Detect project type and validate
+  - stage: Validate
+    displayName: 'Validate and Detect'
+    jobs:
+      - job: DetectProjectType
+        displayName: 'Detect Project Type'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - checkout: self
+            displayName: 'Checkout repository'
+
+          - script: |
+              echo "Detecting project type..."
+              if [ -f "package.json" ]; then
+                echo "##vso[task.setvariable variable=hasNode;isOutput=true]true"
+                echo "Node.js project detected"
+              else
+                echo "##vso[task.setvariable variable=hasNode;isOutput=true]false"
+              fi
+
+              if [ -f "requirements.txt" ] || [ -f "Pipfile" ] || [ -f "pyproject.toml" ]; then
+                echo "##vso[task.setvariable variable=hasPython;isOutput=true]true"
+                echo "Python project detected"
+              else
+                echo "##vso[task.setvariable variable=hasPython;isOutput=true]false"
+              fi
+
+              if ls *.sln 1> /dev/null 2>&1 || ls **/*.csproj 1> /dev/null 2>&1; then
+                echo "##vso[task.setvariable variable=hasDotnet;isOutput=true]true"
+                echo ".NET project detected"
+              else
+                echo "##vso[task.setvariable variable=hasDotnet;isOutput=true]false"
+              fi
+
+              if [ -f "index.html" ]; then
+                echo "##vso[task.setvariable variable=isStatic;isOutput=true]true"
+                echo "Static website detected"
+              else
+                echo "##vso[task.setvariable variable=isStatic;isOutput=true]false"
+              fi
+            displayName: 'Detect project files'
+            name: detect
+
+      - job: LintYAML
+        displayName: 'Lint YAML Files'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - checkout: self
+            displayName: 'Checkout repository'
+
+          - script: |
+              pip install yamllint
+              echo "Linting YAML files..."
+              yamllint -c .yamllint .github/workflows/ || true
+              yamllint -c .yamllint azure-pipelines.yml || true
+            displayName: 'Run YAML lint'
+
+  # Stage 2: Build and Test
+  - stage: Build
+    displayName: 'Build and Test'
+    dependsOn: Validate
+    jobs:
+      # Linux build
+      - job: BuildLinux
+        displayName: 'Build (Linux)'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - checkout: self
+            displayName: 'Checkout repository'
+
+          # Node.js steps (conditional - check if package.json exists)
+          - script: |
+              if [ -f "package.json" ]; then
+                echo "##vso[task.setvariable variable=hasNode]true"
+              else
+                echo "##vso[task.setvariable variable=hasNode]false"
+              fi
+            displayName: 'Check for Node.js'
+
+          - task: NodeTool@0
+            condition: eq(variables['hasNode'], 'true')
+            inputs:
+              versionSpec: $(NODE_VERSION)
+            displayName: 'Setup Node.js'
+
+          - task: Cache@2
+            condition: eq(variables['hasNode'], 'true')
+            inputs:
+              key: 'npm | "$(Agent.OS)" | package-lock.json'
+              restoreKeys: |
+                npm | "$(Agent.OS)"
+              path: $(npm_config_cache)
+            displayName: 'Cache npm'
+
+          - script: npm ci
+            condition: eq(variables['hasNode'], 'true')
+            displayName: 'Install Node.js dependencies'
+
+          - script: npm run lint --if-present
+            condition: eq(variables['hasNode'], 'true')
+            displayName: 'Run lint'
+
+          - script: npm test --if-present
+            condition: eq(variables['hasNode'], 'true')
+            displayName: 'Run tests'
+
+          - script: npm run build --if-present
+            condition: eq(variables['hasNode'], 'true')
+            displayName: 'Build'
+
+          # Python steps (conditional)
+          - script: |
+              if [ -f "requirements.txt" ] || [ -f "Pipfile" ]; then
+                echo "##vso[task.setvariable variable=hasPython]true"
+              else
+                echo "##vso[task.setvariable variable=hasPython]false"
+              fi
+            displayName: 'Check for Python'
+
+          - task: UsePythonVersion@0
+            condition: eq(variables['hasPython'], 'true')
+            inputs:
+              versionSpec: $(PYTHON_VERSION)
+            displayName: 'Setup Python'
+
+          - script: |
+              python -m pip install --upgrade pip
+              if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+            condition: eq(variables['hasPython'], 'true')
+            displayName: 'Install Python dependencies'
+
+          - script: |
+              pip install pytest pytest-cov
+              pytest --junitxml=$(Build.ArtifactStagingDirectory)/test-results.xml --cov=. || true
+            condition: eq(variables['hasPython'], 'true')
+            displayName: 'Run Python tests'
+
+          # Static website validation
+          - script: |
+              if [ -f "index.html" ]; then
+                echo "Static website detected. Listing HTML files..."
+                find . -name "*.html" -type f | head -20
+              fi
+            displayName: 'Validate static files'
+
+          # Publish test results
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: 'JUnit'
+              testResultsFiles: '$(Build.ArtifactStagingDirectory)/*.xml'
+              failTaskOnFailedTests: false
+            displayName: 'Publish test results'
+
+      # Windows build
+      - job: BuildWindows
+        displayName: 'Build (Windows)'
+        pool:
+          vmImage: 'windows-latest'
+        steps:
+          - checkout: self
+            displayName: 'Checkout repository'
+
+          - powershell: |
+              if (Test-Path "package.json") {
+                Write-Host "##vso[task.setvariable variable=hasNode]true"
+              } else {
+                Write-Host "##vso[task.setvariable variable=hasNode]false"
+              }
+            displayName: 'Check for Node.js'
+
+          - task: NodeTool@0
+            condition: eq(variables['hasNode'], 'true')
+            inputs:
+              versionSpec: $(NODE_VERSION)
+            displayName: 'Setup Node.js'
+
+          - task: Cache@2
+            condition: eq(variables['hasNode'], 'true')
+            inputs:
+              key: 'npm | "$(Agent.OS)" | package-lock.json'
+              restoreKeys: |
+                npm | "$(Agent.OS)"
+              path: $(npm_config_cache)
+            displayName: 'Cache npm'
+
+          - script: npm ci
+            condition: eq(variables['hasNode'], 'true')
+            displayName: 'Install Node.js dependencies'
+
+          - script: npm run lint --if-present
+            condition: eq(variables['hasNode'], 'true')
+            displayName: 'Run lint'
+
+          - script: npm test --if-present
+            condition: eq(variables['hasNode'], 'true')
+            displayName: 'Run tests'
+
+          - script: npm run build --if-present
+            condition: eq(variables['hasNode'], 'true')
+            displayName: 'Build'
+
+          # Static website validation
+          - powershell: |
+              if (Test-Path "index.html") {
+                Write-Host "Static website detected. Listing HTML files..."
+                Get-ChildItem -Recurse -Filter "*.html" | Select-Object -First 20
+              }
+            displayName: 'Validate static files'
+
+      # macOS build
+      - job: BuildMacOS
+        displayName: 'Build (macOS)'
+        pool:
+          vmImage: 'macos-latest'
+        steps:
+          - checkout: self
+            displayName: 'Checkout repository'
+
+          - script: |
+              if [ -f "package.json" ]; then
+                echo "##vso[task.setvariable variable=hasNode]true"
+              else
+                echo "##vso[task.setvariable variable=hasNode]false"
+              fi
+            displayName: 'Check for Node.js'
+
+          - task: NodeTool@0
+            condition: eq(variables['hasNode'], 'true')
+            inputs:
+              versionSpec: $(NODE_VERSION)
+            displayName: 'Setup Node.js'
+
+          - script: npm ci
+            condition: eq(variables['hasNode'], 'true')
+            displayName: 'Install Node.js dependencies'
+
+          - script: npm run lint --if-present
+            condition: eq(variables['hasNode'], 'true')
+            displayName: 'Run lint'
+
+          - script: npm test --if-present
+            condition: eq(variables['hasNode'], 'true')
+            displayName: 'Run tests'
+
+          - script: npm run build --if-present
+            condition: eq(variables['hasNode'], 'true')
+            displayName: 'Build'
+
+          # Static website validation
+          - script: |
+              if [ -f "index.html" ]; then
+                echo "Static website detected. Listing HTML files..."
+                find . -name "*.html" -type f | head -20
+              fi
+            displayName: 'Validate static files'
